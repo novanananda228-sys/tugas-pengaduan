@@ -1,0 +1,14 @@
+<?php
+require_once '../config/database.php';require_once '../includes/layout.php';require_role(['tu','admin']);
+$id=(int)($_GET['id']??0);$q=$pdo->prepare("SELECT p.*,u.nama,u.nis,u.kelas,j.nama_surat FROM pengajuan_surat p JOIN users u ON u.id=p.user_id JOIN jenis_surat j ON j.id=p.jenis_surat_id WHERE p.id=?");$q->execute([$id]);$r=$q->fetch();if(!$r)exit('Pengajuan tidak ditemukan.');
+$error='';
+if($_SERVER['REQUEST_METHOD']==='POST'){verify_csrf();$status=$_POST['status']??'';$note=trim($_POST['catatan']??'');$allowed=['perlu_perbaikan','menunggu_persetujuan','ditolak'];
+ if(!in_array($status,$allowed,true))$error='Status tidak valid.';
+ elseif($status!=='menunggu_persetujuan'&&$note==='')$error='Catatan wajib diisi untuk perbaikan atau penolakan.';
+ else{$up=$pdo->prepare("UPDATE pengajuan_surat SET status=?,catatan_admin=?,updated_at=NOW() WHERE id=? AND status IN ('menunggu_verifikasi_tu','perlu_perbaikan')");$up->execute([$status,$note,$id]);if($up->rowCount()){$his=$pdo->prepare("INSERT INTO riwayat_pengajuan(pengajuan_id,user_id,status_sebelumnya,status_baru,catatan) VALUES(?,?,?,?,?)");$his->execute([$id,$_SESSION['user']['id'],$r['status'],$status,$note]);header('Location: pengajuan.php');exit;}else $error='Pengajuan ini sudah diproses atau tidak dapat diubah.';}
+}
+page_header('Verifikasi Pengajuan');?>
+<div class="card p-4"><h5 class="fw-bold mb-3">Detail Pengajuan</h5><div class="row g-3 mb-3"><div class="col-md-6"><b>Nama:</b> <?=h($r['nama'])?></div><div class="col-md-6"><b>NIS:</b> <?=h($r['nis'])?></div><div class="col-md-6"><b>Kelas:</b> <?=h($r['kelas'])?></div><div class="col-md-6"><b>Jenis surat:</b> <?=h($r['nama_surat'])?></div><div class="col-12"><b>Keperluan:</b><p><?=nl2br(h($r['keperluan']))?></p></div><div class="col-12"><b>Dokumen:</b> <?php if($r['lampiran']):?><a href="../download.php?id=<?=$r['id']?>">Lihat dokumen</a><?php else:?>Tidak ada lampiran<?php endif;?></div></div>
+<?php if($error):?><div class="alert alert-danger"><?=h($error)?></div><?php endif;?>
+<form method="post"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><label class="form-label">Tindakan</label><select class="form-select mb-3" name="status" required><option value="" selected disabled>-- Pilih tindakan --</option><option value="menunggu_persetujuan">Verifikasi lengkap – Teruskan ke pejabat</option><option value="perlu_perbaikan">Kembalikan untuk perbaikan</option><option value="ditolak">Tolak pengajuan</option></select><label class="form-label">Catatan</label><textarea class="form-control mb-3" name="catatan" rows="3" placeholder="Isi catatan untuk siswa (wajib jika perbaikan/ditolak)"></textarea><button class="btn btn-primary">Simpan Verifikasi</button> <a href="pengajuan.php" class="btn btn-light">Kembali</a></form></div>
+<?php page_footer();?>
